@@ -11,7 +11,8 @@ headers = {
 def fetch_website_contents(url: str, max_chars: int = 6_000) -> str:
     """
     Return the title and main content of a webpage or documentation page,
-    stripping navigation/sidebars and truncating to max_chars.
+    stripping navigation/sidebars, preserving <pre> code blocks, and
+    truncating cleanly at line/word boundaries.
     """
     response = requests.get(url, headers=headers, timeout=15)
     response.raise_for_status()
@@ -34,11 +35,35 @@ def fetch_website_contents(url: str, max_chars: int = 6_000) -> str:
         for nav_block in main_content.select(".sphinxsidebar, .related, .headerlink, #table-of-contents, .toc, .contents"):
             nav_block.decompose()
 
+        for pre in main_content.find_all("pre"):
+            # Default separator="" keeps inline <span> tokens on the same line
+            # while preserving real newlines and indentation inside <pre>
+            code = pre.get_text().strip("\n")
+            if code.strip():
+                pre.replace_with(f"\n```\n{code}\n```\n")
+            else:
+                pre.decompose()
+
         text = main_content.get_text(separator="\n", strip=True)
     else:
         text = ""
 
-    return (title + "\n\n" + text)[:max_chars]
+    if not text.strip():
+        return ""
+
+    full_text = f"{title}\n\n{text}"
+    if len(full_text) <= max_chars:
+        return full_text
+
+    truncated = full_text[:max_chars]
+    if full_text[max_chars].isspace():
+        return truncated.rstrip()
+
+    clean = truncated.rsplit("\n", 1)[0].rstrip()
+    if len(clean) < int(max_chars * 0.8):
+        clean = truncated.rsplit(" ", 1)[0].rstrip()
+
+    return clean
 
 
 def fetch_website_links(url):
